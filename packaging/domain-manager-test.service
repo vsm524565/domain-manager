@@ -1,0 +1,23 @@
+[Unit]
+Description=Domain Manager standalone test panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/domain-manager/current
+ExecStart=/usr/bin/python3 -m domain_manager serve --state-dir %h/.local/state/domain-manager
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+UMask=0077
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=default.target

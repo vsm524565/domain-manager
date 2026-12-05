@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Domain Manager</title>
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/p2-monitor.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <div id="auth-root" class="auth-body" hidden>
+    <main id="auth-main" class="auth-main" tabindex="-1"></main>
+  </div>
+
+  <div id="app-shell" class="app-shell" hidden>
+    <aside class="sidebar" aria-label="Sidebar">
+      <div class="brand-block">
+        <a class="brand" href="#/dashboard">Domain<span>Manager</span></a>
+        <p class="brand-sub">Standalone website monitor</p>
+      </div>
+      <nav id="primary-nav" class="nav-list" aria-label="Primary">
+        <a href="#/dashboard" data-nav="dashboard">Dashboard</a>
+        <a href="#/sites" data-nav="sites">Sites</a>
+        <a href="#/incidents" data-nav="incidents">Incidents</a>
+        <a href="#/notifications" data-nav="notifications">Notifications</a>
+        <a href="#/history" data-nav="history">History</a>
+        <a href="#/settings" data-nav="settings">Settings</a>
+      </nav>
+      <div id="account-slot" class="account-slot" aria-label="Account">
+        <p class="muted small">Checking session…</p>
+      </div>
+    </aside>
+
+    <main id="main-content" class="main-area" tabindex="-1">
+      <header class="topbar" aria-label="Runtime status">
+        <div id="access-mode-bar" class="topbar-meta">
+          <span class="chip inactive">Access status loading…</span>
+        </div>
+        <div class="topbar-actions" id="auto-refresh-bar">
+          <span id="auto-refresh-status" class="small muted tabular refresh-status"></span>
+          <label for="auto-refresh-select" class="small muted">Auto-refresh</label>
+          <select id="auto-refresh-select" class="refresh-select" aria-label="Status auto-refresh interval" title="Refreshes displayed status only; check schedules are unchanged">
+            <option value="0">Off</option>
+            <option value="5">5s</option>
+            <option value="10" selected>10s</option>
+            <option value="20">20s</option>
+          </select>
+          <button type="button" id="reload-view-btn" class="btn secondary">Refresh now</button>
+        </div>
+      </header>
+
+      <div id="capability-bar" class="capability-bar" aria-label="Backend capabilities"></div>
+      <div id="session-alert-slot" class="stack"></div>
+      <div id="live-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+      <section id="screen" class="screen" aria-labelledby="page-title">
+        <h1 id="page-title">Loading Domain Manager…</h1>
+        <p class="muted">Connecting to the local Domain Manager API.</p>
+      </section>
+      <footer class="app-footer muted small">
+        <span>Domain Manager · Standalone Website Monitor</span>
+      </footer>
+    </main>
+  </div>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
