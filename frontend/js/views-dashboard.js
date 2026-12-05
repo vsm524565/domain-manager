@@ -354,6 +354,9 @@ export async function renderDashboard({ screen, api, capabilities, flash, announ
   const hostnameVal = (initialRt && typeof initialRt.capabilities.hostname_activation === 'boolean')
     ? initialRt.capabilities.hostname_activation
     : ((access && access.capabilities && typeof access.capabilities.hostname_activation === 'boolean') ? access.capabilities.hostname_activation : (capabilities && typeof capabilities.hostname_activation === 'boolean' ? capabilities.hostname_activation : null));
+  const isProxyAccess = Boolean(
+    access && ((access.tls && access.tls.mode === 'proxy_managed') || (access.hostname && access.hostname.mode === 'manual_reverse_proxy'))
+  );
   const accessCard = el('section', { class: 'card stack-tight', 'aria-labelledby': 'dash-access-h' },
     el('div', { class: 'page-header' },
       el('h2', { id: 'dash-access-h' }, 'Panel access & hostname status'),
@@ -361,9 +364,9 @@ export async function renderDashboard({ screen, api, capabilities, flash, announ
     ),
     access
       ? kvList([
-          ['Bootstrap origin', el('code', { class: 'mono' }, access.origin)],
-          ['TLS mode', access.tls ? access.tls.mode : '—'],
-          ['Panel hostname', (access.hostname && access.hostname.status) || 'not_configured'],
+          [isProxyAccess ? 'Configured public origin' : 'Bootstrap origin', el('code', { class: 'mono' }, access.origin)],
+          ['TLS mode', isProxyAccess ? 'proxy_managed (front proxy; cert not validated by app)' : (access.tls ? access.tls.mode : '—')],
+          ['Panel hostname', access.hostname && access.hostname.mode ? `${access.hostname.status} (${access.hostname.mode})` : ((access.hostname && access.hostname.status) || 'not_configured')],
           ['Hostname activation', capChip(hostnameVal, 'Hostname activation')]
         ])
       : el('p', { class: 'muted small' }, 'Panel access status could not be loaded.')

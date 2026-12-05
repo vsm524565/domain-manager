@@ -16,6 +16,11 @@ InfraGuard, Node.js or a hosting control panel.
   previews; audited stop and restore that keep history; idempotent,
   revision-checked mutations.
 
+- Manual domain access: HTTPS nginx/Apache frontend with an HTTP backend
+  restricted to 127.0.0.1, strict public Host/Origin checks, audited configuration
+  cutover and private rollback backups. No DNS or proxy configuration is automated.
+  Production requires a dedicated service account owning the state (a shared
+  web-server account such as `www` is unsuitable); see the setup guide.
 - Monitoring runtime: DNS, HTTPS, TLS and HTTP checks, durable scheduled jobs,
   results, incidents after two consecutive failures, recovery after one success,
   and stop/restore generation isolation. Public targets only.
@@ -30,8 +35,8 @@ InfraGuard, Node.js or a hosting control panel.
 
 **Not implemented yet (reported honestly by the API)**
 - `mail_dns` and `registration` are unsupported; no jobs run for them.
-- No hostname/reverse-proxy activation (`hostname_activation: false`);
-  manual nginx and Apache guidance comes with that phase.
+- No automatic hostname/TLS activation wizard; manual HTTPS reverse-proxy
+  access is supported (see the subdomain setup in `docs/api-contract.md`).
 - No purge of stopped sites (`purge: false`).
 
 ## Requirements

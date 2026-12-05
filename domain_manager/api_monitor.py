@@ -43,7 +43,9 @@ def _channel(tx, channel_id, expected):
 
 class MonitorMixin:
     def runtime(self, request):
-        return self._ok(views_monitor.runtime_view(self.db.read()))
+        payload = views_monitor.runtime_view(self.db.read())
+        payload["capabilities"] = self._capabilities()
+        return self._ok(payload)
 
     def site_status(self, request):
         return self._ok(views_monitor.site_status(self.db.read(), self._site_id(request)))

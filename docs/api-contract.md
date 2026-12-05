@@ -3,12 +3,12 @@
 Canonical for the backend and the browser UI. Base path: `/api/v1`.
 Status of this version: **P2a** (P1 inventory, schedules, stop/restore and
 access settings, plus monitoring checks, incidents and notifications, §6).
-Hostname activation and purge are not implemented; `capabilities` reports
+Automatic hostname activation and purge are not implemented; `capabilities` reports
 what is actually running, and clients must not imply otherwise.
 
 ## 1. Transport rules (every request)
 
-- HTTPS only, on the canonical origin (bootstrap: `https://<address>:<port>`;
+- Public HTTPS only, on the canonical origin (bootstrap: `https://<address>:<port>`;
   IPv6 as `https://[2001:db8::1]:9443`).
 - `Host` must equal the origin's `host[:port]` exactly, else
   `400 {"error":{"code":"bad_host"}}`.
@@ -187,7 +187,8 @@ Sessions expire after 30 minutes idle or 12 hours absolute.
 and checker heartbeats are fresh (§6.4) and at least one check is
 implemented. `delivery` is true only while the delivery heartbeat is fresh
 and at least one channel is enabled; it never means a message was
-confirmed. `hostname_activation` and `purge` are false (not implemented).
+confirmed. `hostname_activation` is true only for configured manual reverse-proxy
+access; the automated wizard is deferred. `purge` remains false.
 
 ## 6. Monitoring and alerts (P2a)
 
@@ -400,5 +401,116 @@ printed). `channel-add` creates disabled channels; enablement is explicit.
 
 ## 7. Planned, not in P2a
 
-`mail_dns` and `registration` checks (P2b); purge; hostname activation and
-trusted proxies.
+`mail_dns` and `registration` checks (P2b); purge; the automatic hostname
+activation wizard (manual reverse-proxy access is implemented); trusted
+proxies.
+
+## Manual subdomain setup (development version 0.1.0.dev1)
+
+This requires the updated source; the original 0.1.0.dev0 export has no
+`configure-access` command. Existing state must never be initialized again
+or deleted.
+
+**Service account (mandatory).** Run Domain Manager under a dedicated
+startup account (for example `domain-manager`) that owns the private state
+directory and is used by nothing else. A shared web-server account such as
+aaPanel's `www` is unsuitable for multi-site production: every site running as
+that account could read or replace the state (Telegram credentials, the
+database, session hashes, access backups and audit), because file modes do not
+separate processes of the same user. The dedicated account only needs read
+access to the source tree and ownership of its state directory.
+
+**Existing laboratory instance running as `www`.** That setup is laboratory
+only, not a production acceptance. Before production use: stop the project;
+keep a verified private backup of the whole state directory; then move the
+state directory's ownership to the dedicated account as a reviewed,
+owner-authorized administrative change on that host. This guide deliberately
+gives no account or permission commands; review them for the specific host.
+Never rerun `init` and never delete the existing state.
+
+Then, with the service stopped, run configuration and checks as the actual
+state owner, from the source directory (example paths; use the host's real
+source and state locations):
+
+```sh
+cd /www/wwwroot/domain-manager
+sudo -u domain-manager /usr/bin/python3.12 -m domain_manager configure-access \
+  --state-dir /var/lib/domain-manager/state \
+  --proxy-origin https://monitor.example.com --port 9443
+sudo -u domain-manager /usr/bin/python3.12 -m domain_manager check \
+  --state-dir /var/lib/domain-manager/state
+```
+
+The command prints a verified backup path. Keep that path private. The
+service must be started as the same dedicated account (aaPanel project run
+user, or a service unit `User=`) with this full startup command, working
+directory the source tree:
+
+```sh
+/usr/bin/python3.12 -m domain_manager serve --state-dir /var/lib/domain-manager/state
+```
+
+**Same-host trust.** The backend listens on plain HTTP at `127.0.0.1` only, so
+it is not reachable from other machines. It is reachable from every process on
+the same host: other sites, users or services can connect directly and bypass
+the frontend (including its per-client login limit). The dedicated account
+protects the files, not the port. Host and Origin checks prevent browser
+cross-site misuse; they are not authentication of local processes. Sign-in,
+sessions and CSRF still apply to every request. Making the port exclusive to
+the proxy (for example a firewall rule by user, or network namespaces) is
+separate deployment hardening, not provided here.
+
+**Frontend.** Configure the frontend for `monitor.example.com`, with
+a valid TLS certificate and Force HTTPS before allowing sign-in. Forward to
+`http://127.0.0.1:9443` (plain HTTP only on loopback). This guide assumes the
+public origin uses HTTPS on the default port 443, so the canonical Host is the
+bare hostname: for nginx use `proxy_set_header Host $host;` (not `$http_host`,
+which passes the client's value). For a custom public port the canonical
+origin includes the port (`https://host:8443`) and the backend requires
+`Host: host:8443`; `$host` drops the port, so set the exact reviewed value
+explicitly (for example `proxy_set_header Host monitor.example.com:8443;`).
+Never forward a client-supplied authority or rely on `X-Forwarded-*`/`Forwarded`
+headers; the application ignores them. Do not rewrite Origin, disable CSRF or
+expose backend HTTP publicly.
+
+Require a per-client login limit at the frontend. An nginx example uses this
+zone in the `http` context (outside the server block):
+
+```nginx
+limit_req_zone $binary_remote_addr zone=domain_manager_login:10m rate=1r/s;
+```
+
+Inside the HTTPS server block, merge these locations with the existing aaPanel
+configuration; avoid duplicate locations. The port-80 server redirects to HTTPS.
+
+```nginx
+location = /api/v1/auth/login {
+    limit_req zone=domain_manager_login burst=5 nodelay;
+    limit_req_status 429;
+    proxy_set_header Host $host;
+    proxy_pass http://127.0.0.1:9443;
+}
+location / {
+    proxy_set_header Host $host;
+    proxy_pass http://127.0.0.1:9443;
+}
+```
+
+Validate the frontend configuration before an owner-approved reload. The
+application ignores all forwarding headers. Account throttling is retained;
+the shared loopback address is not used as a global login lockout. Apache
+requires equivalent authority preservation, HTTPS redirection and per-client
+login limiting; an Apache deployment has not been verified here.
+
+Access settings report `listen.scheme: http`, the public HTTPS `origin`,
+`tls.mode: proxy_managed`, null certificate fingerprint and expiry, empty SANs,
+`trusted_proxies: []`, and `hostname: {status: configured,
+mode: manual_reverse_proxy}`. `hostname_activation` is true in manual proxy
+mode, false in bootstrap mode; this does not claim an automated wizard.
+
+To restore, stop the app and, as the dedicated state owner, run the same
+command with `--restore-from` and
+the printed private backup instead of `--proxy-origin`/`--port`. Restore
+uses the backup's port and original IP/TLS configuration. Restore the frontend
+settings separately under owner approval. No accounts, sites, history,
+schedules or Telegram settings are changed by access configuration.

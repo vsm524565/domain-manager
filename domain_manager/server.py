@@ -132,6 +132,8 @@ class Server(ThreadingHTTPServer):
     block_on_close = False
 
     def __init__(self, address, app, context, frontend=DEFAULT_FRONTEND):
+        if context is None and address[0] != "127.0.0.1":
+            raise ValueError("Plain HTTP is permitted only on 127.0.0.1 behind a TLS proxy")
         family = socket.AF_INET6 if ":" in address[0] else socket.AF_INET
         self.address_family = family
         self.app, self.context = app, context
@@ -172,10 +174,12 @@ class Server(ThreadingHTTPServer):
             timer.start()
             # wrap_socket detaches the raw socket at once, so the deadline must
             # point at the TLS socket before the (possibly slow) handshake runs.
-            tls = self.context.wrap_socket(request, server_side=True, do_handshake_on_connect=False)
+            tls = (self.context.wrap_socket(request, server_side=True, do_handshake_on_connect=False)
+                   if self.context is not None else request)
             holder["sock"] = tls
             self.deadlines[id(tls)] = timer
-            tls.do_handshake()
+            if self.context is not None:
+                tls.do_handshake()
             try:
                 self.finish_request(tls, client_address)
             finally:
@@ -187,10 +191,13 @@ class Server(ThreadingHTTPServer):
                 tls.close()
             else:
                 self.shutdown_request(request)
+        except Exception:
+            self.handle_error(request, client_address)
         finally:
             timer.cancel()
             if tls is not None:
                 self.deadlines.pop(id(tls), None)
+                tls.close()
             try:
                 self.app.db.close()      # this thread's SQLite connection
             finally:
@@ -210,8 +217,10 @@ def tls_context(cert, key):
 def serve(app, frontend=None, workers=None):
     """Run the HTTPS server; `workers` (runtime.Workers) run alongside when given."""
     config = app.config
+    from . import proxy_access
+    context = None if proxy_access.enabled(config) else tls_context(config["tls"]["cert"], config["tls"]["key"])
     server = Server((config["address"], config["port"]), app,
-                    tls_context(config["tls"]["cert"], config["tls"]["key"]),
+                    context,
                     frontend or os.environ.get("DOMAIN_MANAGER_FRONTEND") or DEFAULT_FRONTEND)
     state = "monitoring workers running" if workers else "monitoring disabled (domain-manager monitoring enable)"
     sys.stderr.write(f"domain-manager: serving {config['origin']} ({state})\n")
