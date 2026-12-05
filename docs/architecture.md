@@ -13,7 +13,8 @@ This is the product contract. Sections marked **Implemented** describe
 running code (P1, P2a); sections marked **Planned** describe agreed behavior
 that is not implemented yet. The API reports what is actually running through
 computed capability flags (`monitoring_active`, `delivery`) and reports
-`hostname_activation` and `purge` as `false`.
+`hostname_activation` as true only for configured manual reverse-proxy access;
+`purge` remains false.
 
 ## Runtime (Implemented, P1)
 
@@ -216,17 +217,17 @@ generation. The next scheduled run resolves it when a result is recorded;
 TLS defaults to hourly at :00 and HTTP to hourly at :15. Status polling does
 not change those defaults. The schedule editor can make them more frequent.
 
-## Hostname and reverse proxy (Planned)
+## Automatic hostname wizard (Planned)
 
-P1 serves only the bootstrap origin. A later phase adds a hostname wizard:
+Bootstrap mode serves the IP origin; manual reverse-proxy mode is implemented
+below. A later phase adds a hostname wizard:
 the admin enters a hostname (candidate origin); the app shows readiness
 checks it can run unprivileged (DNS resolves to this server, an HTTP
 challenge through the hostname, TLS SAN/validity) and a generated nginx or
 Apache vhost snippet for manual installation. The app never claims to create
 DNS records. Activation requires confirmation from the new origin; the IP
 origin remains as a timed fallback; rollback is a journaled write. Behind a
-proxy the service binds loopback HTTP and trusts `X-Forwarded-*` only from a
-configured proxy address. Any automation of proxy or certificate changes is
+proxy the service binds loopback HTTP and ignores forwarding headers. Any automation of proxy or certificate changes is
 a separate root-run helper, never the web process, and needs approval.
 
 ## Provenance
@@ -236,3 +237,33 @@ InfraGuard (`domain-monitor/schedule.sh`, `master/domain_setup.py`, commit
 `8a300853`), with attribution in the code. No InfraGuard module is imported.
 Architecture principles follow the DSSA blueprint (`d68ce38`): policy behind
 an API, private state outside releases, identity-bound mutations.
+
+## Manual subdomain access (Implemented)
+
+Version-2 access configuration uses `access_mode: reverse_proxy`: the browser
+connects by HTTPS to the canonical named origin, and nginx or Apache forwards
+to plain HTTP on exactly `127.0.0.1`. Public or wildcard HTTP binds are refused.
+The frontend owns TLS; certificate identity and expiry remain unknown to the
+application. Forwarded headers are ignored. Host, Origin, Secure cookies and
+CSRF checks remain strict. Per-account login throttling remains in the app;
+the frontend must impose per-client-address login rate limits.
+
+The service must run under a dedicated account that owns the private state
+directory; a shared web-server account (such as aaPanel's `www`) is unsuitable
+for multi-site production, because same-user processes can read or replace the
+state. Loopback HTTP is same-host trust: the dedicated account protects the
+files, not the port. Any local process can connect to `127.0.0.1` and bypass
+the frontend, and Host/Origin checks are not authentication of local processes
+(sign-in, sessions and CSRF still apply). Making the port exclusive to the proxy
+is separate deployment hardening. The setup guide assumes HTTPS on port 443 and
+`Host` equal to the bare hostname; a custom public port requires the exact
+canonical `host:port` as an explicit, reviewed Host value.
+
+`configure-access` requires the service stopped and the exclusive instance lock.
+It validates private files, verifies a 0600 original-config backup, records a
+synced prepare audit, atomically replaces config, and records applied. A crash
+may leave a prepare record without applied; inspect the validated current
+configuration before retrying. Same-target retries write nothing. Restore is
+restricted to the instance's verified private backups. Accounts, database,
+monitoring schedules, credentials and certificates are preserved. No command
+edits DNS, proxy configuration, host services or TLS files.

@@ -20,7 +20,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import __version__, api, auth, channels, config, migrations, runtime, server, store
+from . import __version__, api, auth, channels, config, migrations, proxy_access, runtime, server, store
 
 DEFAULT_STATE = os.environ.get("DOMAIN_MANAGER_STATE", "/var/lib/domain-manager")
 
@@ -39,6 +39,19 @@ def cmd_init(args):
     state, db_path, tls_dir = _paths(args.state_dir)
     address = config.check_address(args.address)
     port = config.check_port(args.port)
+    if args.proxy_origin:
+        if args.tls_cert or args.tls_key:
+            return _fail("proxy-origin uses proxy-managed TLS; do not supply backend TLS files")
+        built = proxy_access.build(state, args.proxy_origin, port, address)
+        if state.exists() and any(state.iterdir()):
+            return _fail(f"{state} is not empty; init only creates a new instance")
+        state.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(state, 0o700)
+        store.create(db_path).close()
+        config.save(state, built)
+        print(f"Initialized {state}: public origin {built['origin']}; loopback HTTP {address}:{port}")
+        print("Configure HTTPS on your reverse proxy; monitoring is disabled and no admin exists yet.")
+        return 0
     if (args.tls_cert is None) != (args.tls_key is None):
         return _fail("--tls-cert and --tls-key go together")
     if state.exists() and any(state.iterdir()):
@@ -65,6 +78,24 @@ def cmd_init(args):
     print(f"  origin: {built['origin']}")
     print(f"  certificate SHA-256: {config.fingerprint(cert)}")
     print(f"Next: domain-manager create-admin <username> --state-dir {state}")
+    return 0
+
+
+def cmd_configure_access(args):
+    state, _, _ = _paths(args.state_dir)
+    if args.restore_from and args.port is not None:
+        return _fail("--port cannot be combined with --restore-from; the backup supplies the port.")
+    try:
+        changed, backup = proxy_access.configure(state, origin=args.proxy_origin,
+                                                 port=config.DEFAULT_PORT if args.port is None else args.port,
+                                                 restore_from=args.restore_from)
+    except (OSError, ValueError) as error:
+        return _fail("Access configuration could not be completed. Check the validated configuration and private access audit before retrying.")
+    if not changed:
+        print("Access configuration already matches; no write performed.")
+        return 0
+    print(f"Access configuration saved; verified previous config: {backup}")
+    print("Accounts, sites, schedules and Telegram settings are unchanged. Restart serve after configuring the proxy.")
     return 0
 
 
@@ -211,6 +242,12 @@ def main(argv=None):
     init.add_argument("--port", type=int, default=config.DEFAULT_PORT)
     init.add_argument("--tls-cert")
     init.add_argument("--tls-key")
+    init.add_argument("--proxy-origin", help="public HTTPS hostname origin; requires --address 127.0.0.1")
+    access = add("configure-access", cmd_configure_access, "configure manual domain proxy access (stop serve first)")
+    access.add_argument("--port", type=int)
+    mode = access.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--proxy-origin", help="public HTTPS origin, such as https://monitor.example.com")
+    mode.add_argument("--restore-from", help="this instance's private access backup file")
     for name, func in (("create-admin", cmd_create_admin), ("set-password", cmd_set_password)):
         sub = add(name, func, f"{name.replace('-', ' ')} (password asked interactively)")
         sub.add_argument("username")

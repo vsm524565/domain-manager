@@ -205,13 +205,26 @@ export async function renderAccessSettings({ screen, api, announce, signal }) {
     val === true ? chip('true', 'info') : (val === false ? chip(offText, 'inactive') : chip('unknown', 'warn'))
   );
   const hostnameVal = typeof caps.hostname_activation === 'boolean' ? caps.hostname_activation : null;
+  const hostObj = data.hostname || {};
+  const hostStatus = hostObj.status || 'not_configured';
+  const hostMode = hostObj.mode || null;
   const tls = data.tls || {};
+  const isProxyManaged = tls.mode === 'proxy_managed' || hostMode === 'manual_reverse_proxy';
+  const listen = data.listen || {};
+  const listenScheme = listen.scheme || (isProxyManaged ? 'http' : 'https');
+  const listenAddr = `${listenScheme}://${listen.address}:${listen.port}`;
   const sans = Array.isArray(tls.subject_alt_names) && tls.subject_alt_names.length
     ? tls.subject_alt_names.join(', ')
-    : 'None reported';
+    : (isProxyManaged ? 'Unknown (proxy-managed; not inspected by Domain Manager)' : 'None reported');
+  const certValidText = tls.not_after
+    ? fmtTime(tls.not_after)
+    : (isProxyManaged ? 'Unknown (proxy-managed; not validated by Domain Manager)' : '—');
+  const fingerprintText = tls.sha256_fingerprint
+    ? tls.sha256_fingerprint
+    : (isProxyManaged ? 'Unknown (proxy-managed; not inspected by Domain Manager)' : '—');
   const proxies = Array.isArray(data.trusted_proxies) && data.trusted_proxies.length
     ? data.trusted_proxies.join(', ')
-    : 'None (direct HTTPS bootstrap)';
+    : (isProxyManaged ? 'None (forwarded headers not trusted; strict Host/Origin enforced)' : 'None (direct HTTPS bootstrap)');
 
   screen.replaceChildren(
     el('div', { class: 'page-header' },
@@ -225,43 +238,56 @@ export async function renderAccessSettings({ screen, api, announce, signal }) {
           : (hostnameVal === false ? chip('Hostname activation: not yet active', 'inactive') : chip('Hostname activation: unknown', 'warn'))
       )
     ),
-    banner({
-      tone: 'inactive',
-      role: 'status',
-      title: 'Bootstrap IP access mode (hostname activation not yet active in P1)',
-      body: [
-        'This Phase 1 server serves only its configured bootstrap HTTPS origin. Custom domain hostname preflight, Nginx/Apache reverse-proxy handoff, and activation are not implemented in P1 — no DNS records, proxy configs, or certificates are modified from this page.'
-      ]
-    }),
+    isProxyManaged
+      ? banner({
+          tone: 'info',
+          role: 'status',
+          title: 'Manual reverse-proxy access mode (proxy-managed TLS)',
+          body: [
+            'Domain Manager listens on local loopback HTTP behind an external front TLS reverse proxy for the configured public HTTPS origin. No DNS records, reverse-proxy configs, or certificates are modified from this page.',
+            'Front TLS certificate validity, SANs, and fingerprint are managed externally by the proxy and are not inspected or validated by Domain Manager. UI-driven hostname setup remains planned.'
+          ]
+        })
+      : banner({
+          tone: 'inactive',
+          role: 'status',
+          title: 'Bootstrap IP access mode (hostname activation not yet active in P1)',
+          body: [
+            'This server serves only its configured bootstrap HTTPS origin. Custom domain hostname preflight, Nginx/Apache reverse-proxy handoff, and UI activation wizard are not implemented from this page — no DNS records, proxy configs, or certificates are modified here.'
+          ]
+        }),
     el('section', { class: 'card stack-tight', 'aria-labelledby': 'origin-heading' },
-      el('h2', { id: 'origin-heading' }, 'Current bootstrap origin & TLS'),
+      el('h2', { id: 'origin-heading' }, isProxyManaged ? 'Configured public origin & loopback listener' : 'Current bootstrap origin & TLS'),
       kvList([
         ['Configured canonical origin', el('code', { class: 'mono' }, data.origin)],
-        ['Listen address', el('code', { class: 'mono' }, `${data.listen.address}:${data.listen.port}`)],
+        ['Listen address', el('code', { class: 'mono' }, listenAddr)],
         ['TLS mode', tls.mode || '—'],
         ['TLS Subject Alternative Names', el('code', { class: 'mono' }, sans)],
-        ['Certificate valid until', fmtTime(tls.not_after)],
-        ['SHA-256 fingerprint', el('code', { class: 'mono small' }, tls.sha256_fingerprint || '—')],
+        ['Certificate valid until', certValidText],
+        ['SHA-256 fingerprint', el('code', { class: 'mono small' }, fingerprintText)],
         ['Trusted reverse proxies', proxies]
       ])
     ),
     el('section', { class: 'card stack-tight', 'aria-labelledby': 'hostname-heading' },
       el('h2', { id: 'hostname-heading' }, 'Optional panel hostname (Nginx or Apache)'),
       kvList([
-        ['Panel hostname status', chip((data.hostname && data.hostname.status) || 'not_configured', 'inactive')],
-        ['Activation capability', hostnameVal === true ? chip('Enabled', 'info') : (hostnameVal === false ? chip('Not yet active', 'inactive') : chip('Unknown', 'warn'))]
+        ['Panel hostname status', chip(hostStatus, hostStatus === 'configured' ? 'info' : 'inactive')],
+        ...(hostMode ? [['Access mode', el('code', { class: 'mono' }, hostMode)]] : []),
+        ['Activation capability', hostnameVal === true
+          ? chip(isProxyManaged ? 'Configured (manual reverse proxy; UI wizard planned)' : 'Enabled', 'info')
+          : (hostnameVal === false ? chip('Not yet active', 'inactive') : chip('Unknown', 'warn'))]
       ]),
       el('p', { class: 'muted small' },
-        'Configuring a panel hostname in a future phase will stay strictly separate from your monitored sites inventory: it will never add the panel hostname as a monitored site, and stopping a monitored site will never alter panel access.'
+        'Panel hostname access stays strictly separate from your monitored sites inventory: it never adds the panel hostname as a monitored site, and stopping a monitored site never alters panel access. Automated UI hostname setup remains planned.'
       )
     ),
     el('section', { class: 'card stack-tight', 'aria-labelledby': 'caps-heading' },
-      el('h2', { id: 'caps-heading' }, 'Backend capability flags (P1)'),
+      el('h2', { id: 'caps-heading' }, 'Backend capability flags'),
       kvList([
         ['monitoring_active', capChip(caps.monitoring_active)],
         ['delivery', capChip(caps.delivery)],
         ['hostname_activation', capChip(caps.hostname_activation)],
-        ['purge', capChip(caps.purge, 'false (not in P1)')]
+        ['purge', capChip(caps.purge, 'false (not yet active)')]
       ])
     )
   );

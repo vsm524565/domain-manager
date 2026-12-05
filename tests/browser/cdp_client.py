@@ -126,9 +126,15 @@ class _WsClient:
 class HeadlessBrowser:
     """Manages one isolated headless Chrome instance and CDP session."""
 
-    def __init__(self, browser_bin: str, spki_pin: str | None = None) -> None:
+    def __init__(
+        self,
+        browser_bin: str,
+        spki_pin: str | None = None,
+        host_resolver_rules: str | None = None,
+    ) -> None:
         self.browser_bin = browser_bin
         self.spki_pin = spki_pin
+        self.host_resolver_rules = host_resolver_rules
         self.profile_dir = tempfile.mkdtemp(prefix="dm-browser-test-")
         self.port = _free_port()
         self.proc: subprocess.Popen[bytes] | None = None
@@ -152,6 +158,8 @@ class HeadlessBrowser:
         ]
         if self.spki_pin:
             cmd.append(f"--ignore-certificate-errors-spki-list={self.spki_pin}")
+        if self.host_resolver_rules:
+            cmd.append(f"--host-resolver-rules={self.host_resolver_rules}")
         cmd.append("about:blank")
         self.proc = subprocess.Popen(
             cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True

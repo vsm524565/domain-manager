@@ -277,8 +277,13 @@ async function refreshTopbarStatus(signal) {
   if (accessRes.kind === 'ok') {
     const d = accessRes.data;
     const hostStatus = d.hostname && d.hostname.status ? d.hostname.status : 'not_configured';
+    const hostMode = d.hostname && d.hostname.mode ? d.hostname.mode : null;
+    const isManualProxy = hostStatus === 'configured' && hostMode === 'manual_reverse_proxy';
+    const accessLabel = hostStatus === 'not_configured'
+      ? 'Bootstrap IP access'
+      : (isManualProxy ? 'Manual reverse-proxy access' : `Hostname: ${hostStatus}`);
     accessModeBar.replaceChildren(
-      chip(hostStatus === 'not_configured' ? 'Bootstrap IP access' : `Hostname: ${hostStatus}`, 'inactive'),
+      chip(accessLabel, isManualProxy ? 'info' : 'inactive'),
       el('code', { class: 'mono small muted' }, d.origin)
     );
   } else {

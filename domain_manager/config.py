@@ -139,12 +139,21 @@ def load(state_dir):
         raise ConfigError(f"{path} not found (run: domain-manager init)") from None
     except ValueError:
         raise ConfigError(f"{path} is not valid JSON") from None
-    if config.get("version") != 1:
-        raise ConfigError(f"{path}: unsupported version")
+    return validate(config)
+
+
+def validate(config):
+    if not isinstance(config, dict) or type(config.get("version")) is not int:
+        raise ConfigError("config: unsupported version")
+    if config["version"] == 2:
+        from . import proxy_access
+        return proxy_access.validate(config)
+    if config["version"] != 1:
+        raise ConfigError("config: unsupported version")
     check_address(config.get("address", ""))
     check_port(config.get("port"))
     origin, host = hostnames.origin_host(config["address"], config["port"])
     if (config.get("origin"), config.get("host")) != (origin, host):
-        raise ConfigError(f"{path}: origin/host do not match address and port")
+        raise ConfigError("config: origin/host do not match address and port")
     check_pair(config["tls"]["cert"], config["tls"]["key"])
     return config

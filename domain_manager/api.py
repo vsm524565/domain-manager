@@ -6,7 +6,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs
 
-from . import api_channels, api_monitor, auth, config as config_mod, jsonbody, runtime, schedules, sites, views
+from . import api_channels, api_monitor, auth, config as config_mod, jsonbody, proxy_access, runtime, schedules, sites, views
 from .errors import ApiError, encode
 
 COOKIE = "__Host-dm_session"
@@ -135,6 +135,11 @@ class App(api_monitor.MonitorMixin, api_channels.ChannelCredentialsMixin):
     def _ok(self, payload):
         return _json(200, payload)
 
+    def _capabilities(self):
+        caps = runtime.capabilities(self.db.read())
+        caps["hostname_activation"] = proxy_access.enabled(self.config)
+        return caps
+
     def _body(self, request, required, optional=()):
         data = jsonbody.parse(request.body, request.header("content-type"))
         jsonbody.only_keys(data, required, optional)
@@ -150,7 +155,10 @@ class App(api_monitor.MonitorMixin, api_channels.ChannelCredentialsMixin):
     def login(self, request):
         data = self._body(request, ("username", "password"))
         username, password = data["username"], data["password"]
-        keys = (f"ip:{request.client}", f"user:{username if isinstance(username, str) else ''}"[:64])
+        user_key = f"user:{username if isinstance(username, str) else ''}"[:64]
+        # A loopback proxy shares one peer address across all visitors. Keep
+        # account throttling; per-client limits belong at the HTTPS frontend.
+        keys = (user_key,) if proxy_access.enabled(self.config) else (f"ip:{request.client}", user_key)
         wait = self.throttle.retry_after(*keys)
         if wait:
             raise ApiError(429, "too_many_attempts", "Too many failed sign-ins; wait and try again.",
@@ -174,7 +182,7 @@ class App(api_monitor.MonitorMixin, api_channels.ChannelCredentialsMixin):
     def me(self, request):
         return _json(200, {"user": {"username": request.session["username"]},
                            "csrf_token": request.session["csrf_token"],
-                           "capabilities": runtime.capabilities(self.db.read())})
+                           "capabilities": self._capabilities()})
 
     # -- sites ----------------------------------------------------------
     def list_sites(self, request):
@@ -250,11 +258,13 @@ class App(api_monitor.MonitorMixin, api_channels.ChannelCredentialsMixin):
     # -- settings -------------------------------------------------------
     def access(self, request):
         tls = self.config["tls"]
+        proxy = proxy_access.enabled(self.config)
         return _json(200, {
             "origin": self.origin,
-            "listen": {"address": self.config["address"], "port": self.config["port"]},
+            "listen": {"address": self.config["address"], "port": self.config["port"],
+                       **({"scheme": "http"} if proxy else {})},
             "tls": {"mode": tls["mode"], "subject_alt_names": tls["subject_alt_names"],
-                    "not_after": tls["not_after"], "sha256_fingerprint": config_mod.fingerprint(tls["cert"])},
+                    "not_after": tls["not_after"], "sha256_fingerprint": None if proxy else config_mod.fingerprint(tls["cert"])},
             "trusted_proxies": [],
-            "hostname": {"status": "not_configured"},
-            "capabilities": runtime.capabilities(self.db.read())})
+            "hostname": {"status": "configured", "mode": "manual_reverse_proxy"} if proxy else {"status": "not_configured"},
+            "capabilities": self._capabilities()})
